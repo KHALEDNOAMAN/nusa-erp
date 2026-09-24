@@ -1,0 +1,84 @@
+name: Build & Deploy NusaERP
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  # Job 1: Testing & Security Validation
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: dom, curl, libxml, mbstring, zip, pdo, sqlite, pdo_sqlite, bcmath, gd
+          coverage: none
+
+      - name: Copy .env.example
+        run: php -r "file_exists('.env') || copy('.env.example', '.env');"
+
+      - name: Install Composer Dependencies
+        run: composer install --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
+
+      - name: Install NPM Dependencies
+        run: npm ci
+
+      - name: Build Frontend Assets
+        run: npm run build
+
+      - name: Create SQLite Database for Testing
+        run: |
+          mkdir -p database
+          touch database/database.sqlite
+
+      - name: Run Test Suite
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: database/database.sqlite
+        run: php artisan test
+
+  # Job 2: Automate Deployment to Production VPS via SSH
+  deploy:
+    needs: test-and-lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Deploy to VPS using SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USERNAME }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          script: |
+            cd /var/www/project-ERP
+            
+            echo "📥 Pulling latest code changes..."
+            git pull origin main
+            
+            echo "📦 Installing production composer packages..."
+            composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
+            
+            echo "⚡ Building frontend assets..."
+            npm ci
+            npm run build
+            
+            echo "🗄️ Running migrations..."
+            php artisan migrate --force
+            
+            echo "🧹 Clearing and caching configurations..."
+            php artisan config:cache
+            php artisan route:cache
+            php artisan view:cache
+            
+            echo "🔄 Restarting Queue Workers gracefully..."
+            php artisan queue:restart
+            
+            echo "🚀 NusaERP SaaS successfully deployed to Production!"

@@ -1,0 +1,67 @@
+services:
+
+  # 1. NusaERP Application (PHP-FPM, Nginx, Queue Worker in one container)
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: nusaerp-app
+    container_name: nusaerp_app
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www
+    environment:
+      - APP_ENV=production
+      - APP_DEBUG=false
+      - DB_CONNECTION=mysql
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=nusaerp
+      - DB_USERNAME=root
+      - DB_PASSWORD=secret
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      - mysql
+      - redis
+    networks:
+      - nusaerp_net
+
+  # 2. Database Service (MySQL 8.0)
+  mysql:
+    image: mysql:8.0
+    container_name: nusaerp_mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      - MYSQL_DATABASE=nusaerp
+      - MYSQL_ROOT_PASSWORD=secret
+    volumes:
+      - nusaerp_db_data:/var/lib/mysql
+    networks:
+      - nusaerp_net
+
+  # 3. Cache & Queue Service (Redis)
+  redis:
+    image: redis:alpine
+    container_name: nusaerp_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - nusaerp_redis_data:/data
+    networks:
+      - nusaerp_net
+
+networks:
+  nusaerp_net:
+    driver: bridge
+
+volumes:
+  nusaerp_db_data:
+    driver: local
+  nusaerp_redis_data:
+    driver: local
